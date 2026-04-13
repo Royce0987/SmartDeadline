@@ -1,8 +1,12 @@
 package com.kurosaki.smartdeadline
 
+import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.widget.Toast
@@ -21,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,19 +34,49 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.kurosaki.smartdeadline.ui.AddDeadlineDialog
 import com.kurosaki.smartdeadline.ui.AnimatedEmptyState
 import com.kurosaki.smartdeadline.ui.DeadlineCard
+import com.kurosaki.smartdeadline.ui.SettingsDialog
 import com.kurosaki.smartdeadline.ui.theme.SmartDEadlineTheme
+import com.kurosaki.smartdeadline.utils.DeadlineParser
+import com.kurosaki.smartdeadline.worker.NotificationWorker
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
+
+    private val permissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            setupWorker(this, getSavedInterval(this))
+        } else {
+            Toast.makeText(this, "Notifications disabled", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                setupWorker(this, getSavedInterval(this))
+            }
+        } else {
+            setupWorker(this, getSavedInterval(this))
+        }
+
         setContent {
             SmartDEadlineTheme {
                 val application = LocalContext.current.applicationContext as DeadlineApplication
@@ -50,6 +85,28 @@ class MainActivity : ComponentActivity() {
                 )
                 MainScreen(viewModel)
             }
+        }
+    }
+
+    companion object {
+        fun setupWorker(context: Context, intervalMinutes: Int) {
+            val workRequest = PeriodicWorkRequestBuilder<NotificationWorker>(
+                intervalMinutes.toLong(), TimeUnit.MINUTES
+            ).build()
+            
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                "DeadlineNotificationWorker",
+                ExistingPeriodicWorkPolicy.UPDATE,
+                workRequest
+            )
+            
+            val prefs = context.getSharedPreferences("smartdeadline_prefs", Context.MODE_PRIVATE)
+            prefs.edit().putInt("worker_interval", intervalMinutes).apply()
+        }
+        
+        fun getSavedInterval(context: Context): Int {
+            val prefs = context.getSharedPreferences("smartdeadline_prefs", Context.MODE_PRIVATE)
+            return prefs.getInt("worker_interval", 30)
         }
     }
 }
@@ -61,12 +118,13 @@ fun MainScreen(viewModel: DeadlineViewModel) {
     val deadlines by viewModel.allDeadlines.collectAsState()
     
     var showAddDialog by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
+    
     var draftText by remember { mutableStateOf("") }
+    var draftDueDate by remember { mutableStateOf("") }
 
-    // ML Kit Text Recognizer
     val recognizer = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
-    // Camera Launcher
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicturePreview()
     ) { bitmap: Bitmap? ->
@@ -74,7 +132,9 @@ fun MainScreen(viewModel: DeadlineViewModel) {
             val image = InputImage.fromBitmap(bitmap, 0)
             recognizer.process(image)
                 .addOnSuccessListener { visionText ->
-                    draftText = visionText.text
+                    val parsed = DeadlineParser.parse(visionText.text)
+                    draftText = parsed.first
+                    draftDueDate = parsed.second
                     showAddDialog = true
                 }
                 .addOnFailureListener {
@@ -83,7 +143,6 @@ fun MainScreen(viewModel: DeadlineViewModel) {
         }
     }
 
-    // Voice Input Launcher
     val voiceLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -92,7 +151,9 @@ fun MainScreen(viewModel: DeadlineViewModel) {
             val matches = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
             val spokenText = matches?.firstOrNull() ?: ""
             if (spokenText.isNotBlank()) {
-                draftText = spokenText
+                val parsed = DeadlineParser.parse(spokenText)
+                draftText = parsed.first
+                draftDueDate = parsed.second
                 showAddDialog = true
             }
         }
@@ -108,6 +169,11 @@ fun MainScreen(viewModel: DeadlineViewModel) {
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
+                },
+                actions = {
+                    IconButton(onClick = { showSettingsDialog = true }) {
+                        Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = MaterialTheme.colorScheme.primary)
+                    }
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface
@@ -145,6 +211,7 @@ fun MainScreen(viewModel: DeadlineViewModel) {
                 FloatingActionButton(
                     onClick = {
                         draftText = ""
+                        draftDueDate = ""
                         showAddDialog = true
                     },
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -191,11 +258,25 @@ fun MainScreen(viewModel: DeadlineViewModel) {
     ) {
         AddDeadlineDialog(
             initialText = draftText,
+            initialDate = draftDueDate,
             onDismiss = { showAddDialog = false },
             onConfirm = { title, dueDate ->
                 viewModel.addDeadline(title, dueDate)
                 showAddDialog = false
                 draftText = ""
+                draftDueDate = ""
+            }
+        )
+    }
+    
+    if (showSettingsDialog) {
+        SettingsDialog(
+            currentInterval = MainActivity.getSavedInterval(context),
+            onDismiss = { showSettingsDialog = false },
+            onSave = { interval ->
+                MainActivity.setupWorker(context, interval)
+                showSettingsDialog = false
+                Toast.makeText(context, "Checking interval set to $interval mins", Toast.LENGTH_SHORT).show()
             }
         )
     }

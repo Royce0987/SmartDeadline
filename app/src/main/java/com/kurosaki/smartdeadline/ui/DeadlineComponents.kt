@@ -82,11 +82,12 @@ fun DeadlineCard(
 @Composable
 fun AddDeadlineDialog(
     initialText: String = "",
+    initialDate: String = "",
     onDismiss: () -> Unit,
     onConfirm: (title: String, dueDate: String) -> Unit
 ) {
     var title by remember { mutableStateOf(initialText) }
-    var dueDate by remember { mutableStateOf("") }
+    var dueDate by remember { mutableStateOf(initialDate) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -163,4 +164,54 @@ fun AnimatedEmptyState() {
             modifier = Modifier.padding(top = 8.dp)
         )
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsDialog(
+    currentInterval: Int,
+    onDismiss: () -> Unit,
+    onSave: (Int) -> Unit
+) {
+    var selectedInterval by remember { mutableStateOf(currentInterval) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                "Scan Frequency",
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("How often should we check your upcoming deadlines in the background?", fontSize = 14.sp)
+                
+                listOf(15, 30, 60, 120).forEach { interval ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        RadioButton(
+                            selected = (selectedInterval == interval),
+                            onClick = { selectedInterval = interval }
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = if (interval < 60) "Every $interval minutes" else "Every ${interval/60} hour(s)")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onSave(selectedInterval) }) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }
