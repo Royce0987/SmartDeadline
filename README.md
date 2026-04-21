@@ -4,13 +4,13 @@
 
 SmartDeadline is your intelligent academic companion. It leverages cutting-edge Machine Learning (OCR) and Voice Recognition technologies to effortlessly extract tasks from your environment and orchestrates your academic life with timely, intelligent notifications. Say goodbye to manual data entry and missed assignments!
 
-## ✨ Key Features
+ Key Features
 
-*   **📷 Smart Scan (OCR):** Instantly extract course names and due dates from physical syllabi or assignment sheets using ML Kit.
-*   **🎙️ Voice Tasks:** Speak your deadlines into existence! Use voice commands to quickly log assignments on the go.
-*   **⏰ Intelligent Notifications:** Never miss a deadline with persistent background alerts and reminders to keep you on track.
-*   **🗂️ Local Persistence:** Fast, offline-first data storage powered by Room Database architecture.
-*   **🎨 Material 3 Design:** A sleek, modern, and highly responsive user interface built using Jetpack Compose.
+*    Smart Scan (OCR):** Instantly extract course names and due dates from physical syllabi or assignment sheets using ML Kit.
+*   Voice Tasks:** Speak your deadlines into existence! Use voice commands to quickly log assignments on the go.
+*  Intelligent Notifications:** Never miss a deadline with persistent background alerts and reminders to keep you on track.
+*  Local Persistence:** Fast, offline-first data storage powered by Room Database architecture.
+*  Material 3 Design:** A sleek, modern, and highly responsive user interface built using Jetpack Compose.
 
 ---
 
